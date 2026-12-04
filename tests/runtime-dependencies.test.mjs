@@ -28,7 +28,11 @@ test('runtime dependency closure excludes development packages', () => {
     assert.equal(JSON.parse(readFileSync('/usr/local/lib/node_modules/npm/node_modules/undici/package.json')).version, '6.29.1');
 });
 
-/** Exercise the process launch used by the MCP SDK's stdio transport. */
+/**
+ * Verify that the installed cross-spawn synchronous API passes arguments with shell
+ * metacharacters, an explicit environment without inheriting the parent environment,
+ * and the working directory to a child process.
+ */
 test('cross-spawn passes arguments, environment and working directory offline', () => {
     const crossSpawn = requireFromApp('cross-spawn');
     const argument = 'spaces & | < > $ ; *';
