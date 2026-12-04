@@ -19,11 +19,49 @@ test('runtime dependency closure excludes development packages', () => {
         assert.ok(requireFromApp.resolve(packageName));
     }
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/body-parser/package.json')).version, '2.4.0');
+    assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/cross-spawn/package.json')).version, '7.1.2');
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/markdown-it/package.json')).version, '14.3.3');
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/node-forge/package.json')).version, '1.4.4');
+    assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/ws/package.json')).version, '8.23.1');
     assert.equal(execFileSync('npm', ['--version'], { encoding: 'utf8', timeout: 10000 }).trim(), '11.21.2');
     assert.equal(JSON.parse(readFileSync('/usr/local/lib/node_modules/npm/node_modules/brace-expansion/package.json')).version, '5.0.12');
     assert.equal(JSON.parse(readFileSync('/usr/local/lib/node_modules/npm/node_modules/undici/package.json')).version, '6.29.1');
+});
+
+/**
+ * Verify that crossSpawn.sync passes an argument containing shell metacharacters,
+ * an explicit environment variable, and the requested working directory to the
+ * child, and that the child does not inherit PATH.
+ */
+test('cross-spawn passes arguments, environment and working directory offline', () => {
+    const crossSpawn = requireFromApp('cross-spawn');
+    const argument = 'spaces & | < > $ ; *';
+    const environment = { CROSS_SPAWN_TEST_VALUE: 'explicit value' };
+    const workingDirectory = '/tmp';
+    const childCode = [
+        'console.log(JSON.stringify({',
+        '    argument: process.argv[1],',
+        '    environmentValue: process.env.CROSS_SPAWN_TEST_VALUE,',
+        '    hasPath: Object.hasOwn(process.env, "PATH"),',
+        '    workingDirectory: process.cwd(),',
+        '}));',
+    ].join('\n');
+
+    assert.ok(process.env.PATH);
+    const child = crossSpawn.sync(process.execPath, ['-e', childCode, '--', argument], {
+        cwd: workingDirectory,
+        env: environment,
+        encoding: 'utf8',
+        timeout: 10000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), {
+        argument,
+        environmentValue: environment.CROSS_SPAWN_TEST_VALUE,
+        hasPath: false,
+        workingDirectory,
+    });
 });
 
 /** Load the Remote Device without invoking its main entrypoint or contacting a service. */
