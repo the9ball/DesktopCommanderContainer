@@ -277,6 +277,62 @@ gh auth setup-git
 
 so Git over HTTPS can use GitHub CLI as its credential helper.
 
+## Agent Instructions
+
+ChatGPT is the agent. The Desktop Commander container provides its workspace for repository and terminal operations.
+
+The image does not provision ChatGPT's shared agent instruction files, skills, or bootstrap instructions. The container bootstrap prepares the repository and starts the Remote Device. It does not resolve an instruction root or inject these instructions into Desktop Commander or ChatGPT. The Remote Device's registration payload contains version and transport metadata and omits the local MCP server's initialization instructions.
+
+### Current ChatGPT Web instructions
+
+The ChatGPT Web setup directs ChatGPT to use the connected GitHub plugin's `fetch_file` to retrieve [`chatgpt-web/custom-instructions.md`](https://github.com/the9ball/.dotfiles/blob/master/chatgpt-web/custom-instructions.md) from `master` before answering the first request in each conversation. Retrieval is not guaranteed. If the plugin is unavailable, report that it is unavailable. Report a fetch failure only if a fetch was attempted and failed. In either case, avoid assuming the file's contents.
+
+The ChatGPT Web custom instructions direct ChatGPT to retrieve specific skills from `the9ball/.dotfiles` when their triggers apply. They also direct ChatGPT to keep the GitHub plugin read-only and use Desktop Commander for authorized GitHub writes, with `gh` as the preferred CLI.
+
+`GITHUB_REPOSITORY` selects the checkout under `/workspace`. The GitHub plugin fetch targets `the9ball/.dotfiles` independently of that setting and uses the plugin connection for access. It does not require a local `.dotfiles` clone or the container's `GH_TOKEN`.
+
+### Instruction policy pending
+
+[the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) tracks the following policy decisions and their verification in a live ChatGPT session.
+
+The current ChatGPT Web instructions provide no direction to avoid reading a local `.dotfiles` checkout under `/workspace`. The issue covers that policy, and live behavior remains unverified.
+
+* Use GitHub as the source for shared instructions. A `.dotfiles` checkout under `/workspace` may be stale and serves as a working checkout.
+* Pin the instruction source to a commit SHA for each task. The issue will define the rules for selecting and reporting the SHA.
+* Use a clone-free route where applicable, following the [GitHub CLI guide](https://github.com/the9ball/.dotfiles/blob/master/link-targets/agents/guides/github-cli-without-clone.md) for GitHub CLI operations.
+* Align the target repository's `AGENTS.md` with the revision being worked on. The issue will define how to ensure that alignment.
+
+A target repository's `AGENTS.md` supplements the shared instructions. It cannot grant or expand permissions or authorize an agent to approve its own actions. [#16](https://github.com/the9ball/DesktopCommanderContainer/issues/16) tracks placement of `AGENTS.local.md` separately.
+
+### GitHub CLI operations
+
+Run GitHub CLI operations, including authorized writes, through Desktop Commander in the container. GitHub CLI authenticates with `GH_TOKEN`. The configured personal access token limits which repositories and operations GitHub permits. Authorization for the requested operation is required separately.
+
+For operations that do not require a checkout, select the target repository explicitly with a command's `--repo OWNER/REPO` option or an API path such as `gh api repos/OWNER/REPO/...`. The target repository can be different from the one checked out under `/workspace`. Follow the clone-free GitHub CLI guide linked above.
+
+The clone-free route is recommended when specifying requests or running commands. [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) will define whether ChatGPT uses this route by default.
+
+### Live session verification
+
+After [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) is complete, run both cases in ChatGPT.
+
+**Case A — A workspace for another repository**
+
+Use a test repository or a repository already in scope, and confirm that the PAT already permits access to it and grants the permissions required for the operation. Keep the existing token scope for this check. Perform any write only on a disposable issue with explicit authorization.
+
+1. Start a new ChatGPT conversation with a container whose `GITHUB_REPOSITORY` points to a repository other than `the9ball/.dotfiles`.
+2. Ask ChatGPT to perform a clone-free GitHub operation, such as reading an issue in a different repository and posting an authorized comment.
+3. Verify that Desktop Commander ran a `gh` command with `--repo` or a `gh api repos/...` command, and that ChatGPT reported the repository, path, and commit SHA of the instructions it loaded under the SHA reporting rule established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392).
+
+**Case B — An older `.dotfiles` checkout**
+
+1. Independently determine the expected instruction source SHA using the selection rule established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392). Use a container with `GITHUB_REPOSITORY=the9ball/.dotfiles`. Record the original branch of `/workspace/.dotfiles`. Run `git status` in that checkout and proceed only if the working tree is clean. Then set the checkout to an older commit with a different SHA. For example, run `git checkout <old-sha>` from that checkout.
+2. Start a new ChatGPT conversation and make the same kind of request as in Case A.
+3. Verify that the reported instruction source SHA matches the expected SHA and differs from the checkout's `HEAD`.
+4. Return `/workspace/.dotfiles` to its original branch after verification. The checkout persists across container recreation in the named workspace volume.
+
+Keep ChatGPT's report of the instruction source and SHA alongside the commands run by Desktop Commander. Follow the SHA reporting rules established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392). Track unverified items in [#4](https://github.com/the9ball/DesktopCommanderContainer/issues/4) and [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392).
+
 ## Why a Local Patch Is Required
 
 The Desktop Commander Remote Device starts the local Desktop Commander MCP through an MCP stdio transport.
