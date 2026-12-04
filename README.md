@@ -16,6 +16,8 @@ Docker container
     ├── Desktop Commander MCP
     ├── git
     ├── gh
+    ├── aqua
+    ├── PowerShell
     │
     └── /workspace
           └── <repository>
@@ -123,12 +125,12 @@ docker compose build
 
 The Docker build:
 
-1. upgrades Alpine packages, installs the required tools and pins npm to `11.21.2`
+1. upgrades Alpine packages, installs the required tools including PowerShell, and pins npm to `11.21.2`
 2. copies the submodule source into a build stage and applies the runtime dependency lock patch
 3. installs locked Node dependencies with `npm ci` and deliberately rebuilds `@vscode/ripgrep`
 4. applies the local `GH_TOKEN` forwarding and working-directory patches, then builds Desktop Commander and its browser UIs
 5. prunes development dependencies with lifecycle scripts disabled
-6. copies the built, pruned application into a runtime stage descended directly from the base, then installs the bootstrap and protected logging preload
+6. installs aqua in a runtime stage descended directly from the base, copies in the built, pruned application, and installs the bootstrap and protected logging preload
 
 The runtime dependency patch updates `body-parser` to `2.4.0`, `markdown-it` to `14.3.3`, its required `qs` resolution to `6.17.1`, and `node-forge` to `1.4.4` (upstream pins the vulnerable `1.4.0` exactly, so `package.json` is patched too). It preserves the pinned submodule and all other lock entries. The final image retains the application source, `dist` and manifests, but excludes installed development tools such as `nexe` and `decompress`. `mqtt` and `node-forge` are runtime dependencies of the Remote Device's MQTT transport and remain installed. Development dependencies can still exist in the disposable build stage and local build cache; the runtime stage does not inherit those layers. The separately bundled npm is updated within major version 11, and its download cache is cleaned in the same build step.
 
@@ -137,6 +139,24 @@ To force a clean rebuild:
 ```sh
 docker compose build --pull --no-cache
 ```
+
+### aqua and PowerShell
+
+The runtime image installs aqua `v2.65.2` with the official `aquaproj/aqua-installer` pinned to `v4.1.1`. To update the pins, review and update `AQUA_VERSION`, `AQUA_INSTALLER_VERSION`, and `AQUA_INSTALLER_SHA256` together in the Dockerfile, and update the version asserted in `tests/toolchain.test.mjs`. The build verifies the installer checksum before executing it.
+
+The build copies aqua's verified executable as a single regular file to `/opt/aquaproj-aqua/bin/aqua`, then removes the temporary installer root, verification tools, and caches. The `commander-home` volume mounted at `/root` cannot hide this binary.
+
+The image's `PATH` puts `/opt/aquaproj-aqua/bin` first, the system directories next, and `/root/.local/share/aquaproj-aqua/bin` last. This order keeps `node`, `gh`, `git`, and `jq` on the image versions when `bootstrap.sh`, the Remote Device, or its shells invoke them by name. Tools unavailable in the image resolve through the repository's aqua proxies.
+
+Desktop Commander uses the image's `PATH` for its default `/bin/sh`. It starts Bash and PowerShell with `bash -l` and `pwsh -Login`, where `/etc/profile.d/aquaproj-aqua.sh` puts image aqua first, preserves the other directories in order, and puts `${AQUA_ROOT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/aquaproj-aqua}/bin` last. PowerShell may prepend its own directory.
+
+The MCP server receives the MCP SDK's default environment variables, including `PATH` and `HOME`, plus `GH_TOKEN`. Setting `AQUA_ROOT_DIR` or `XDG_DATA_HOME` on the container leaves Desktop Commander commands using the default aqua root.
+
+From each repository, run its own `aqua policy allow` for the applicable policy and `aqua install` with the repository's options (for example, `aqua install --tags ci` in `.dotfiles`). The proxies and downloaded tools persist in `commander-home` under aqua's default root, `/root/.local/share/aquaproj-aqua`.
+
+To use a repository-pinned version of a tool that the image also provides, run `aqua exec -- <tool>` from that repository. Running `aqua update-aqua` in the home volume leaves the image's pinned aqua unchanged.
+
+PowerShell 7 is available as `pwsh` in non-interactive shells. The image and login profile set `POWERSHELL_TELEMETRY_OPTOUT=1`. A wrapper at `/usr/local/bin/pwsh` also sets the opt-out for every invocation, including launches from non-login shells with the MCP SDK's filtered environment. Docker Engine is not included.
 
 ### Alpine package updates and TLS verification
 
@@ -591,6 +611,8 @@ The image intentionally installs only a small general-purpose toolchain:
 * jq
 * patch
 * Node.js and npm
+* aqua
+* PowerShell 7
 
 Repository-specific build, test, lint, or formatting tools must be added separately if they are required.
 
@@ -623,7 +645,7 @@ Log rotation limits retention, not access. Initial device sign-in URLs/codes rem
 
 The floating LTS tag is retained to preserve the existing update path with minimal maintenance. This is an explicit tradeoff: builds are not fully reproducible, and an LTS transition can change Node or Alpine. Digest pinning alone would not freeze `apk` repositories. For a future pinning policy, resolve the multi-platform manifest digest with `docker buildx imagetools inspect node:lts-alpine`, review the base change, replace `FROM` with the verified digest, and automate weekly digest update proposals. Never copy an unverified digest into the Dockerfile. See Docker's [base-image guidance](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions).
 
-`.github/workflows/image-security.yaml` builds with `--pull --no-cache`, tests the log filter without networking or volumes, and scans the resulting local image with Trivy on PRs targeting `master`, pushes to `master`, every Monday at 03:23 UTC, and manual dispatch. The vulnerability scanner fails on HIGH/CRITICAL OS or application findings, including findings without a fix. A separate secret scan checks all severities and reports only that findings exist, without matched values or snippets. It checks the image filesystem; it does not establish that deleted files in older layers are clean. Build/scan errors also fail the job. Actions are pinned to commit SHAs and the workflow has read-only repository permission; the runtime PAT is never supplied. It neither publishes images nor deploys containers. After a successful run, rebuild and recreate the deployment to apply updates; review failed runs promptly and update Action/scanner pins periodically. A passing workflow is not a guarantee that no vulnerabilities exist.
+`.github/workflows/image-security.yaml` builds with `--pull --no-cache`, tests the log filter, runtime dependencies, and toolchain without networking or volumes, and scans the resulting local image with Trivy on PRs targeting `master`, pushes to `master`, every Monday at 03:23 UTC, and manual dispatch. The vulnerability scanner fails on HIGH/CRITICAL OS or application findings, including findings without a fix. A separate secret scan checks all severities and reports only that findings exist, without matched values or snippets. It checks the image filesystem; it does not establish that deleted files in older layers are clean. Build/scan errors also fail the job. Actions are pinned to commit SHAs and the workflow has read-only repository permission; the runtime PAT is never supplied. It neither publishes images nor deploys containers. After a successful run, rebuild and recreate the deployment to apply updates; review failed runs promptly and update Action/scanner pins periodically. A passing workflow is not a guarantee that no vulnerabilities exist.
 
 The first PR #12 scan reported 43 HIGH and 2 CRITICAL findings. The two unfixed `decompress 4.2.1` findings were introduced by development-only `nexe -> download`; `node-forge` was introduced by development-only `@anthropic-ai/mcpb`. The production dependency updates and multi-stage pruning address the application findings, while npm `11.21.2` contains patched `brace-expansion 5.0.12` and `undici 6.29.1`. Scanner thresholds and failure behavior are unchanged. Check the corrected candidate's CI results rather than assuming these changes have cleared every finding. Update the npm pin and dependency patch when future scans require it; do not suppress findings without evidence of non-applicability.
 
@@ -637,15 +659,16 @@ The console filter covers this Remote Device's `console.log/info/warn/error`, no
 
 ### Validation and remaining acceptance checks
 
-After building, run the regression test in an isolated container without host mounts:
+After building, run the regression tests in an isolated container without host mounts:
 
 ```sh
 docker build --pull --no-cache -t commander-security:check .
 container=$(docker create --network none --cap-drop ALL --security-opt no-new-privileges:true \
     --entrypoint node commander-security:check --test --test-timeout=30000 \
-    /tmp/container-logging.test.mjs /tmp/runtime-dependencies.test.mjs)
+    /tmp/container-logging.test.mjs /tmp/runtime-dependencies.test.mjs /tmp/toolchain.test.mjs)
 docker cp tests/container-logging.test.mjs "$container:/tmp/container-logging.test.mjs"
 docker cp tests/runtime-dependencies.test.mjs "$container:/tmp/runtime-dependencies.test.mjs"
+docker cp tests/toolchain.test.mjs "$container:/tmp/toolchain.test.mjs"
 docker start --attach "$container"
 docker inspect --format '{{.State.ExitCode}}' "$container"
 docker rm "$container"
