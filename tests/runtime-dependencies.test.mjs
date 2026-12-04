@@ -29,9 +29,9 @@ test('runtime dependency closure excludes development packages', () => {
 });
 
 /**
- * Verify that the installed cross-spawn synchronous API passes arguments with shell
- * metacharacters, an explicit environment without inheriting the parent environment,
- * and the working directory to a child process.
+ * Verify that crossSpawn.sync passes an argument containing shell metacharacters,
+ * an explicit environment variable, and the requested working directory to the
+ * child, and that the child does not inherit PATH.
  */
 test('cross-spawn passes arguments, environment and working directory offline', () => {
     const crossSpawn = requireFromApp('cross-spawn');
