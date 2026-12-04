@@ -285,9 +285,9 @@ The image does not provision ChatGPT's shared agent instruction files, skills, o
 
 ### Current ChatGPT Web instructions
 
-The ChatGPT Web custom-instructions setting determines whether to retrieve [`chatgpt-web/custom-instructions.md`](https://github.com/the9ball/.dotfiles/blob/master/chatgpt-web/custom-instructions.md) for a request. When the setting calls for retrieval, ChatGPT uses the connected GitHub plugin's `fetch_file` to read the file from `master`. Retrieval is not guaranteed. If the plugin is unavailable, report that it is unavailable. Report a fetch failure only if a fetch was attempted and failed. Never assume the file's contents.
+The ChatGPT Web custom-instructions setting determines whether to retrieve [`chatgpt-web/custom-instructions.md`](https://github.com/the9ball/.dotfiles/blob/HEAD/chatgpt-web/custom-instructions.md) for a request. When ChatGPT retrieves the file, it uses the connected GitHub plugin. Retrieval is not guaranteed. If ChatGPT cannot retrieve the file or confirm its contents, it should report that limitation. ChatGPT must never assume the file's contents.
 
-The ChatGPT Web custom instructions direct ChatGPT to retrieve specific skills from `the9ball/.dotfiles` when their triggers apply. They also direct ChatGPT to keep the GitHub plugin read-only and use Desktop Commander for authorized GitHub writes, with `gh` as the preferred CLI.
+The retrieved `custom-instructions.md` directs ChatGPT to retrieve specific skills from `the9ball/.dotfiles` when their triggers apply. It also directs ChatGPT to keep the GitHub plugin read-only and use Desktop Commander for authorized GitHub writes, with `gh` as the preferred CLI.
 
 `GITHUB_REPOSITORY` selects the checkout under `/workspace`. The GitHub plugin fetch targets `the9ball/.dotfiles` independently of that setting and uses the plugin connection for access. It does not require a local `.dotfiles` clone or the container's `GH_TOKEN`.
 
