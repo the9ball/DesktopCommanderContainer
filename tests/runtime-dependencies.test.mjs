@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { Script } from 'node:vm';
@@ -22,6 +22,7 @@ test('runtime dependency closure excludes development packages', () => {
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/cross-spawn/package.json')).version, '7.1.2');
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/markdown-it/package.json')).version, '14.3.3');
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/node-forge/package.json')).version, '1.4.4');
+    assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/unzipper/package.json')).version, '0.12.5');
     assert.equal(JSON.parse(readFileSync('/usr/src/app/node_modules/ws/package.json')).version, '8.23.1');
     assert.equal(execFileSync('npm', ['--version'], { encoding: 'utf8', timeout: 10000 }).trim(), '11.21.2');
     assert.equal(JSON.parse(readFileSync('/usr/local/lib/node_modules/npm/node_modules/brace-expansion/package.json')).version, '5.0.12');
@@ -114,6 +115,41 @@ test('Excel operations work after pruning', async () => {
     const loadedWorkbook = new ExcelJS.Workbook();
     await loadedWorkbook.xlsx.load(await workbook.xlsx.writeBuffer());
     assert.equal(loadedWorkbook.getWorksheet('Check').getCell('A1').value, 'offline-cell');
+});
+
+/** Round-trip worksheet names and rows through ExcelJS's streaming unzipper reader offline. */
+// Exercise the streaming dependency path and clean up the workbook even when reading fails.
+test('Excel streaming reads work after pruning', async () => {
+    const ExcelJS = requireFromApp('exceljs');
+    const directory = mkdtempSync('/tmp/excel-streaming-');
+    try {
+        const filename = `${directory}/workbook.xlsx`;
+        const expectedWorksheets = [
+            { name: 'Inventory', rows: [['Item', 'Count'], ['Apples', 7], ['Pears', 11]] },
+            { name: 'Orders', rows: [['Customer', 'Total'], ['Alice', 23], ['Bob', 42]] },
+        ];
+        const workbook = new ExcelJS.Workbook();
+        for (const worksheet of expectedWorksheets) {
+            workbook.addWorksheet(worksheet.name).addRows(worksheet.rows);
+        }
+        await workbook.xlsx.writeFile(filename);
+
+        const reader = new ExcelJS.stream.xlsx.WorkbookReader(filename, {
+            sharedStrings: 'cache',
+            worksheets: 'emit',
+        });
+        const actualWorksheets = [];
+        for await (const worksheet of reader) {
+            const rows = [];
+            for await (const row of worksheet) {
+                rows.push(row.values.slice(1));
+            }
+            actualWorksheets.push({ name: worksheet.name, rows });
+        }
+        assert.deepEqual(actualWorksheets, expectedWorksheets);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 /** Exercise PDF serialization and the lazy PDF dependencies without launching a browser. */
