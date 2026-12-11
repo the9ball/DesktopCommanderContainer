@@ -68,8 +68,10 @@ test('ffmpeg converts a tone to MP3', (context) => {
     assert.equal(output.trim(), 'mp3');
 });
 
-/** Verify that mutagen round-trips Japanese text and PNG cover art as ID3v2.3. */
-// Generate separate fixtures so the tag check can run independently of the conversion check.
+/**
+ * Verify that mutagen round-trips Japanese text and PNG cover art as ID3v2.3.
+ * Generate separate fixtures so the tag check can run independently of the conversion check.
+ */
 test('mutagen writes and reads ID3v2.3 tags', (context) => {
     const directory = createScratchDirectory(context);
     const filename = '楽曲.mp3';
@@ -108,8 +110,10 @@ print(json.dumps({
     });
 });
 
-/** Verify that zip and unzip preserve a Japanese MP3 entry and pass the archive integrity check. */
-// Generate a local fixture so the archive check does not depend on another test's output.
+/**
+ * Verify that zip and unzip preserve a Japanese MP3 entry and pass the archive integrity check.
+ * Generate a local fixture so the archive check does not depend on another test's output.
+ */
 test('zip archives an MP3 with a Japanese filename', (context) => {
     const directory = createScratchDirectory(context);
     const filename = '試験音.mp3';

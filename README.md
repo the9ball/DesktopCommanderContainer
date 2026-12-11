@@ -485,9 +485,9 @@ packages. The build on 2026-12-11 used Alpine 3.25.0 and Node v26.15.0, with
 ffmpeg 9.1-r0, rclone 1.76.0-r0, yt-dlp 2026.12.06-r0, py3-mutagen 1.48.0-r0,
 deno 2.9.8-r0, zip 3.0-r13, and unzip 6.0-r16. These versions are a snapshot
 of that build and change as the base image and Alpine repositories advance.
-Local `--pull --no-cache` builds of master and this candidate at the same time
-measured full image sizes of about 879 MB and about 1.45 GB, respectively,
-with the increase mainly due to rclone and deno.
+On 2026-12-11, local `--pull --no-cache` builds of the image before and after
+the Issue #8 additions measured about 879 MB and about 1.45 GB, respectively
+(`docker image ls` SIZE), with the increase mainly due to rclone and deno.
 
 yt-dlp uses deno, Alpine's default JavaScript runtime for yt-dlp, to solve
 YouTube challenges. yt-dlp launches deno without permission flags. The Alpine
@@ -691,7 +691,7 @@ Virtual environments are isolated from system packages by default, so install th
 
 ### A repository-specific validation command is missing
 
-The image intentionally installs only a small general-purpose toolchain:
+The image includes a general-purpose toolchain and media tools:
 
 * Bash
 * curl
@@ -784,8 +784,8 @@ The registry lookup and subsequent local clean build failed with Docker credenti
 ### Handoff to #10 and #11
 
 * **#10:** Replace the long-lived PAT with short-lived App tokens without adding host mounts or a Docker socket. Keep private keys outside this container and out of images/logs. The current MCP child environment forwards SDK defaults plus `GH_TOKEN`; file-based token refresh must explicitly account for that boundary and for Git/gh credential lookup. The current log mask reads `GH_TOKEN`, so a replacement token source needs corresponding masking and failure-path tests.
-* **#11:** Design nonroot migration and ownership for existing `/root` and `/workspace` data before enabling a read-only filesystem. Current writes include Git configuration, Remote Device session/configuration, cloned repositories, tool output and temporary files; this list is a starting point, not a complete write audit. Preserve the restrictions added here and determine writable/tmpfs paths experimentally after #10.
-* **#11:** Inventory outbound GitHub API/HTTPS Git, Remote Device authentication/realtime, telemetry and package-download destinations before enforcing egress restrictions. No egress allowlist is implemented here. Audit telemetry, child-process logs, stored sessions, token-volume permissions, backup exclusions and token cleanup separately. Initial sign-in codes and existing persistent data remain sensitive.
+* **#11:** Design nonroot migration and ownership for existing `/root` and `/workspace` data before enabling a read-only filesystem. Include rclone config and OAuth tokens under `/root/.config/rclone`. Current writes include Git configuration, Remote Device session/configuration, cloned repositories, tool output and temporary files; this list is a starting point, not a complete write audit. Preserve the restrictions added here and determine writable/tmpfs paths experimentally after #10.
+* **#11:** Inventory outbound GitHub API/HTTPS Git, Remote Device authentication/realtime, yt-dlp (YouTube), rclone (Google Drive), telemetry and package-download destinations before enforcing egress restrictions. No egress allowlist is implemented here. Audit telemetry, child-process logs, stored sessions, token-volume permissions, backup exclusions and token cleanup separately. Initial sign-in codes and existing persistent data remain sensitive.
 
 ## Design Principles
 
