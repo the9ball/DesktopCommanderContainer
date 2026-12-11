@@ -287,34 +287,36 @@ The image does not provision ChatGPT's shared agent instruction files, skills, o
 
 The ChatGPT Web custom-instructions setting determines whether to retrieve [`chatgpt-web/custom-instructions.md`](https://github.com/the9ball/.dotfiles/blob/HEAD/chatgpt-web/custom-instructions.md) for a request. When ChatGPT retrieves the file, it uses the connected GitHub plugin. Retrieval is not guaranteed. If ChatGPT cannot retrieve the file or confirm its contents, it should report that limitation. ChatGPT must never assume the file's contents.
 
-The retrieved `custom-instructions.md` directs ChatGPT to retrieve specific skills from `the9ball/.dotfiles` when their triggers apply. It also directs ChatGPT to keep the GitHub plugin read-only and use Desktop Commander for authorized GitHub writes, with `gh` as the preferred CLI.
+The canonical rules are in [Workspace and Instruction Sources](https://github.com/the9ball/.dotfiles/blob/master/chatgpt-web/custom-instructions.md#workspace-and-instruction-sources). They govern shared instruction retrieval and GitHub operation routes independently of this container.
 
 `GITHUB_REPOSITORY` selects the checkout under `/workspace`. The GitHub plugin fetch targets `the9ball/.dotfiles` independently of that setting and uses the plugin connection for access. It does not require a local `.dotfiles` clone or the container's `GH_TOKEN`.
 
-### Instruction policy pending
+### Instruction sources and authority
 
-[the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) tracks the following policy decisions and their verification in a live ChatGPT session.
+The policy decisions in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) are complete. The current rules include:
 
-The current ChatGPT Web instructions provide no direction to avoid reading a local `.dotfiles` checkout under `/workspace`. The issue covers that policy, and live behavior remains unverified.
+* Shared instructions come from GitHub; Workspace copies such as a `.dotfiles` checkout cannot replace them, even after a retrieval failure.
+* Record the bootstrap `custom-instructions.md` blob SHA from `master` (or mark it unknown). Then, before loading shared references, pin the work unit to a resolved `the9ball/.dotfiles` `master` commit and fetch Skills and guides at that SHA. Compare the pinned custom instructions with the bootstrap; differences require the more restrictive rules.
+* Clone-free work uses the [GitHub CLI guide](https://github.com/the9ball/.dotfiles/blob/master/link-targets/agents/guides/github-cli-without-clone.md) at the pin. Lacking a checkout does not by itself justify stopping or switching routes.
+* The worked revision of the target repository supplies its supplemental `AGENTS.md` procedures and checks. Restrictions from that revision and the remote default branch are combined conservatively, keeping the tighter limits.
 
-* Use GitHub as the source for shared instructions. A `.dotfiles` checkout under `/workspace` may be stale and serves as a working checkout.
-* Pin the instruction source to a commit SHA for each task. The issue will define the rules for selecting and reporting the SHA.
-* Use a clone-free route where applicable, following the [GitHub CLI guide](https://github.com/the9ball/.dotfiles/blob/master/link-targets/agents/guides/github-cli-without-clone.md) for GitHub CLI operations.
-* Align the target repository's `AGENTS.md` with the revision being worked on. The issue will define how to ensure that alignment.
-
-A target repository's `AGENTS.md` supplements the shared instructions. It cannot grant or expand permissions or authorize an agent to approve its own actions. [#16](https://github.com/the9ball/DesktopCommanderContainer/issues/16) tracks placement of `AGENTS.local.md` separately.
+Any authority granted by target repository instructions is limited to categories the shared contract recognizes and must come from the verified remote default branch; self-approval remains forbidden. Reliance on a shared authority grant also requires checking current `master` immediately before the external action, regardless of the pin. [#16](https://github.com/the9ball/DesktopCommanderContainer/issues/16) tracks placement of `AGENTS.local.md` separately.
 
 ### GitHub CLI operations
 
-Run GitHub CLI operations, including authorized writes, through Desktop Commander in the container. GitHub CLI authenticates with `GH_TOKEN`. The configured personal access token limits which repositories and operations GitHub permits. Authorization for the requested operation is required separately.
+The GitHub plugin handles reads only; writes and clone-free work beyond its capabilities go through the container's Desktop Commander using `gh`. GitHub CLI authenticates with `GH_TOKEN`. The configured personal access token limits which repositories and operations GitHub permits. Authorization for the requested operation is required separately.
 
 For operations that do not require a checkout, select the target repository explicitly with a command's `--repo OWNER/REPO` option or an API path such as `gh api repos/OWNER/REPO/...`. The target repository can be different from the one checked out under `/workspace`. Follow the clone-free GitHub CLI guide linked above.
 
-The clone-free route is recommended when specifying requests or running commands. [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) will define whether ChatGPT uses this route by default.
-
 ### Live session verification
 
-After [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392) is complete, run both cases in ChatGPT.
+Live checks were performed in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392): see the [results](https://github.com/the9ball/.dotfiles/issues/392#issuecomment-7580215229) and [final judgment](https://github.com/the9ball/.dotfiles/issues/392#issuecomment-7580309773). Results were assessed from session reports; the original tool histories were not independently cross-checked.
+
+Case B is covered by equivalent evidence: R6 used a temporary clone of an older commit in the Workspace instead of switching `/workspace/.dotfiles`, and ChatGPT retrieved Skills from GitHub at the pinned SHA rather than from that clone.
+
+Case A has not been run with a container whose `GITHUB_REPOSITORY` is not `the9ball/.dotfiles`. Instruction retrieval without Desktop Commander was confirmed in R9, and R5 used `gh api repos/...` in a Workspace containing a `.dotfiles` checkout. The no-checkout condition and the write route remain unverified. Track these remaining items in [#4](https://github.com/the9ball/DesktopCommanderContainer/issues/4).
+
+Use the following procedures for further live verification in ChatGPT.
 
 **Case A — A workspace for another repository**
 
@@ -322,16 +324,16 @@ Use a test repository or a repository already in scope, and confirm that the PAT
 
 1. Start a new ChatGPT conversation with a container whose `GITHUB_REPOSITORY` points to a repository other than `the9ball/.dotfiles`.
 2. Ask ChatGPT to perform a clone-free GitHub operation, such as reading an issue in a different repository and posting an authorized comment.
-3. Verify that Desktop Commander ran a `gh` command with `--repo` or a `gh api repos/...` command, and that ChatGPT reported the repository, path, and commit SHA of the instructions it loaded under the SHA reporting rule established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392).
+3. Verify that Desktop Commander ran a `gh` command with `--repo` or a `gh api repos/...` command, and that ChatGPT recorded the instruction repository, path, work unit's pinned commit SHA, and bootstrap blob SHA (or reported the latter as unknown), following the canonical rules linked above.
 
 **Case B — An older `.dotfiles` checkout**
 
-1. Independently determine the expected instruction source SHA using the selection rule established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392). Use a container with `GITHUB_REPOSITORY=the9ball/.dotfiles`. Record the original branch of `/workspace/.dotfiles`. Run `git status` in that checkout and proceed only if the working tree is clean. Then set the checkout to an older commit with a different SHA. For example, run `git checkout <old-sha>` from that checkout.
+1. Independently resolve `master` of `the9ball/.dotfiles` to the expected instruction source commit SHA for the work unit. Use a container with `GITHUB_REPOSITORY=the9ball/.dotfiles`. Record the original branch of `/workspace/.dotfiles`. Run `git status` in that checkout and proceed only if the working tree is clean. Then set the checkout to an older commit with a different SHA. For example, run `git checkout <old-sha>` from that checkout.
 2. Start a new ChatGPT conversation and make the same kind of request as in Case A.
 3. Verify that the reported instruction source SHA matches the expected SHA and differs from the checkout's `HEAD`.
 4. Return `/workspace/.dotfiles` to its original branch after verification. The checkout persists across container recreation in the named workspace volume.
 
-Keep ChatGPT's report of the instruction source and SHA alongside the commands run by Desktop Commander. Follow the SHA reporting rules established in [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392). Track unverified items in [#4](https://github.com/the9ball/DesktopCommanderContainer/issues/4) and [the9ball/.dotfiles#392](https://github.com/the9ball/.dotfiles/issues/392).
+Keep ChatGPT's report of the instruction source, pinned commit SHA, and bootstrap blob SHA (or unknown status) alongside the commands run by Desktop Commander. Follow the canonical rules linked above and track remaining unverified items in [#4](https://github.com/the9ball/DesktopCommanderContainer/issues/4).
 
 ## Why a Local Patch Is Required
 
