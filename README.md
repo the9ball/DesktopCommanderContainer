@@ -123,7 +123,7 @@ docker compose build
 
 The Docker build:
 
-1. upgrades Alpine packages, installs the required tools and pins npm to `11.21.2`
+1. upgrades Alpine packages, installs the required tools (including the media tools) and pins npm to `11.21.2`
 2. copies the submodule source into a build stage and applies the runtime dependency lock patch
 3. installs locked Node dependencies with `npm ci` and deliberately rebuilds `@vscode/ripgrep`
 4. applies the local `GH_TOKEN` forwarding and working-directory patches, then builds Desktop Commander and its browser UIs
@@ -471,6 +471,55 @@ For example, with `GITHUB_REPOSITORY=the9ball/.dotfiles`, the expected output is
 
 Then run `git status` and `gh auth status` through Desktop Commander. Neither an explicit `cd` nor `git -C` is needed for the initial repository, and the existing `GH_TOKEN` forwarding remains in effect.
 
+## Media tools
+
+The image supports a personal audio workflow. Use yt-dlp for playlist metadata
+and audio extraction, ffmpeg and ffprobe to convert and inspect audio, mutagen
+to tag MP3s, zip and unzip for archives, and rclone to transfer files to Google
+Drive. Keep personal media under `/workspace` or in temporary directories and
+out of the image.
+
+The tools and their dependencies come from Alpine packages without version pins.
+Refresh them with `docker compose build --pull --no-cache`, as with other Alpine
+packages. The build on 2026-12-11 used Alpine 3.25.0 and Node v26.15.0, with
+ffmpeg 9.1-r0, rclone 1.76.0-r0, yt-dlp 2026.12.06-r0, py3-mutagen 1.48.0-r0,
+deno 2.9.8-r0, zip 3.0-r13, and unzip 6.0-r16. These versions are a snapshot
+of that build and change as the base image and Alpine repositories advance.
+On 2026-12-11, local `--pull --no-cache` builds of the image before and after
+the Issue #8 additions measured about 879 MB and about 1.45 GB, respectively
+(`docker image ls` SIZE), with the increase mainly due to rclone and deno.
+
+yt-dlp uses deno, Alpine's default JavaScript runtime for yt-dlp, to solve
+YouTube challenges. yt-dlp launches deno without permission flags. The Alpine
+yt-dlp package may lag behind YouTube changes. If needed, install a newer yt-dlp
+in a user-managed Python virtual environment under `/workspace`. Never use
+`--break-system-packages`.
+
+ffmpeg parses untrusted media. Trivy checks rclone and deno only as Alpine OS
+packages. It does not scan the binaries' language-level dependencies.
+
+rclone stores its config, including OAuth tokens, under `/root/.config/rclone`
+on the `commander-home` volume. Keep the config out of the image and Git. The
+remote agent can read the token through Desktop Commander, so it shares the
+`GH_TOKEN` trust boundary. Authorize the narrowest Google Drive scope, such as
+`drive.file`, and use a dedicated folder. For #11, account for the config path
+under `/root` in the nonroot migration and inventory yt-dlp and rclone outbound
+destinations before restricting egress.
+
+Some players mis-display ID3v2.4 UTF-8 tags. Save ID3v2.3 tags with mutagen for
+those players:
+
+```python
+from mutagen.id3 import TIT2
+from mutagen.mp3 import MP3
+
+audio = MP3('/workspace/楽曲.mp3')
+if audio.tags is None:
+    audio.add_tags()
+audio.tags.add(TIT2(encoding=1, text=['夕焼け']))
+audio.save(v2_version=3)
+```
+
 ## Typical Development Workflow
 
 A repository workflow through Desktop Commander can include:
@@ -642,7 +691,7 @@ Virtual environments are isolated from system packages by default, so install th
 
 ### A repository-specific validation command is missing
 
-The image intentionally installs only a small general-purpose toolchain:
+The image includes a general-purpose toolchain and media tools:
 
 * Bash
 * curl
@@ -651,6 +700,7 @@ The image intentionally installs only a small general-purpose toolchain:
 * jq
 * patch
 * Node.js and npm
+* ffmpeg and ffprobe, mutagen, rclone, yt-dlp (with deno), zip and unzip
 
 Repository-specific build, test, lint, or formatting tools must be added separately if they are required.
 
@@ -683,7 +733,7 @@ Log rotation limits retention, not access. Initial device sign-in URLs/codes rem
 
 The floating LTS tag is retained to preserve the existing update path with minimal maintenance. This is an explicit tradeoff: builds are not fully reproducible, and an LTS transition can change Node or Alpine. Digest pinning alone would not freeze `apk` repositories. For a future pinning policy, resolve the multi-platform manifest digest with `docker buildx imagetools inspect node:lts-alpine`, review the base change, replace `FROM` with the verified digest, and automate weekly digest update proposals. Never copy an unverified digest into the Dockerfile. See Docker's [base-image guidance](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions).
 
-`.github/workflows/image-security.yaml` builds with `--pull --no-cache`, tests the log filter without networking or volumes, and scans the resulting local image with Trivy on PRs targeting `master`, pushes to `master`, every Monday at 03:23 UTC, and manual dispatch. The vulnerability scanner fails on HIGH/CRITICAL OS or application findings, including findings without a fix. A separate secret scan checks all severities and reports only that findings exist, without matched values or snippets. It checks the image filesystem; it does not establish that deleted files in older layers are clean. Build/scan errors also fail the job. Actions are pinned to commit SHAs and the workflow has read-only repository permission; the runtime PAT is never supplied. It neither publishes images nor deploys containers. After a successful run, rebuild and recreate the deployment to apply updates; review failed runs promptly and update Action/scanner pins periodically. A passing workflow is not a guarantee that no vulnerabilities exist.
+`.github/workflows/image-security.yaml` builds with `--pull --no-cache`, tests the log filter, runtime dependencies and media tools without networking or volumes, and scans the resulting local image with Trivy on PRs targeting `master`, pushes to `master`, every Monday at 03:23 UTC, and manual dispatch. The vulnerability scanner fails on HIGH/CRITICAL OS or application findings, including findings without a fix. A separate secret scan checks all severities and reports only that findings exist, without matched values or snippets. It checks the image filesystem; it does not establish that deleted files in older layers are clean. Build/scan errors also fail the job. Actions are pinned to commit SHAs and the workflow has read-only repository permission; the runtime PAT is never supplied. It neither publishes images nor deploys containers. After a successful run, rebuild and recreate the deployment to apply updates; review failed runs promptly and update Action/scanner pins periodically. A passing workflow is not a guarantee that no vulnerabilities exist.
 
 The first PR #12 scan reported 43 HIGH and 2 CRITICAL findings. The two unfixed `decompress 4.2.1` findings were introduced by development-only `nexe -> download`; `node-forge` was introduced by development-only `@anthropic-ai/mcpb`. The production dependency updates and multi-stage pruning address the application findings, while npm `11.21.2` contains patched `brace-expansion 5.0.12` and `undici 6.29.1`. Scanner thresholds and failure behavior are unchanged. Check the corrected candidate's CI results rather than assuming these changes have cleared every finding. Update the npm pin and dependency patch when future scans require it; do not suppress findings without evidence of non-applicability.
 
@@ -697,21 +747,22 @@ The console filter covers this Remote Device's `console.log/info/warn/error`, no
 
 ### Validation and remaining acceptance checks
 
-After building, run the regression test in an isolated container without host mounts:
+After building, run the regression tests in an isolated container without host mounts:
 
 ```sh
 docker build --pull --no-cache -t commander-security:check .
 container=$(docker create --network none --cap-drop ALL --security-opt no-new-privileges:true \
     --entrypoint node commander-security:check --test --test-timeout=30000 \
-    /tmp/container-logging.test.mjs /tmp/runtime-dependencies.test.mjs)
+    /tmp/container-logging.test.mjs /tmp/runtime-dependencies.test.mjs /tmp/media-tools.test.mjs)
 docker cp tests/container-logging.test.mjs "$container:/tmp/container-logging.test.mjs"
 docker cp tests/runtime-dependencies.test.mjs "$container:/tmp/runtime-dependencies.test.mjs"
+docker cp tests/media-tools.test.mjs "$container:/tmp/media-tools.test.mjs"
 docker start --attach "$container"
 docker inspect --format '{{.State.ExitCode}}' "$container"
 docker rm "$container"
 ```
 
-The log test uses synthetic secrets only. The runtime suite imports the Remote Device without starting it, checks bundled UI scripts and development-package removal, and exercises WebSocket framing, ripgrep, Excel, PDF serialization, Markdown, image encoding and zip operations offline. PDF dependency loading does not establish browser-based PDF rendering or all document formats. Check the container exit code, not just whether Docker attached successfully. After authorized deployment/recreation, inspect only the relevant fields:
+The log test uses synthetic secrets only. The runtime suite imports the Remote Device without starting it, checks bundled UI scripts and development-package removal, and exercises WebSocket framing, ripgrep, Excel, PDF serialization, Markdown, image encoding and zip operations offline. PDF dependency loading does not establish browser-based PDF rendering or all document formats. The offline media suite checks tool startup, MP3 encoding and ID3v2.3 tagging, ZIP integrity and Japanese filenames, local rclone copying and the absence of baked rclone config, and deno detection by yt-dlp. Check the container exit code, not just whether Docker attached successfully. After authorized deployment/recreation, inspect only the relevant fields:
 
 ```sh
 docker compose config --quiet
@@ -733,8 +784,8 @@ The registry lookup and subsequent local clean build failed with Docker credenti
 ### Handoff to #10 and #11
 
 * **#10:** Replace the long-lived PAT with short-lived App tokens without adding host mounts or a Docker socket. Keep private keys outside this container and out of images/logs. The current MCP child environment forwards SDK defaults plus `GH_TOKEN`; file-based token refresh must explicitly account for that boundary and for Git/gh credential lookup. The current log mask reads `GH_TOKEN`, so a replacement token source needs corresponding masking and failure-path tests.
-* **#11:** Design nonroot migration and ownership for existing `/root` and `/workspace` data before enabling a read-only filesystem. Current writes include Git configuration, Remote Device session/configuration, cloned repositories, tool output and temporary files; this list is a starting point, not a complete write audit. Preserve the restrictions added here and determine writable/tmpfs paths experimentally after #10.
-* **#11:** Inventory outbound GitHub API/HTTPS Git, Remote Device authentication/realtime, telemetry and package-download destinations before enforcing egress restrictions. No egress allowlist is implemented here. Audit telemetry, child-process logs, stored sessions, token-volume permissions, backup exclusions and token cleanup separately. Initial sign-in codes and existing persistent data remain sensitive.
+* **#11:** Design nonroot migration and ownership for existing `/root` and `/workspace` data before enabling a read-only filesystem. Include rclone config and OAuth tokens under `/root/.config/rclone`. Current writes include Git configuration, Remote Device session/configuration, cloned repositories, tool output and temporary files; this list is a starting point, not a complete write audit. Preserve the restrictions added here and determine writable/tmpfs paths experimentally after #10.
+* **#11:** Inventory outbound GitHub API/HTTPS Git, Remote Device authentication/realtime, yt-dlp (YouTube), rclone (Google Drive), telemetry and package-download destinations before enforcing egress restrictions. No egress allowlist is implemented here. Audit telemetry, child-process logs, stored sessions, token-volume permissions, backup exclusions and token cleanup separately. Initial sign-in codes and existing persistent data remain sensitive.
 
 ## Design Principles
 

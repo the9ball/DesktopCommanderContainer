@@ -6,15 +6,21 @@ RUN apk upgrade --no-cache \
     && apk add --no-cache \
     bash \
     curl \
+    ffmpeg \
     git \
     github-cli \
     jq \
     patch \
     py3-beautifulsoup4 \
     py3-lxml \
+    py3-mutagen \
     py3-pip \
     python3 \
-    ripgrep
+    rclone \
+    ripgrep \
+    unzip \
+    yt-dlp \
+    zip
 
 RUN npm install --global --ignore-scripts --no-audit --no-fund npm@11.21.2 \
     && npm cache clean --force
