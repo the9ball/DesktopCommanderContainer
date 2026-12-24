@@ -1,0 +1,52 @@
+name: Claude Code
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  claude:
+    if: |
+      github.actor == 'the9ball' &&
+      ((github.event_name == 'issue_comment' && github.event.issue.pull_request != null && contains(github.event.comment.body, '@claude')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')))
+    # Keep this on the job: at workflow level, comments that do not match the
+    # condition above would join the group and cancel a pending review request.
+    concurrency:
+      group: claude-review-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Run Claude Code
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without this, the action uses a GitHub App token that the job's
+          # permissions above do not limit.
+          github_token: ${{ github.token }}
+          # Bash is denied, so the diff comes from read-only GitHub MCP tools.
+          # acceptEdits replaces the default auto mode, which can run tools
+          # outside the allow list; the edit tools themselves stay denied.
+          # The Read rules keep files that hold tokens away from the reviewer.
+          claude_args: |
+            --max-turns 30
+            --permission-mode acceptEdits
+            --allowedTools "mcp__github__get_pull_request,mcp__github__get_pull_request_diff,mcp__github__get_pull_request_files"
+            --disallowedTools "Edit,Write,NotebookEdit,Bash,Read(./.git/**),Read(//proc/**),Read(//home/runner/work/_temp/git-credentials-*)"
+            --append-system-prompt "You are an independent code reviewer. Read-only: never modify files, never push, never create branches or pull requests. Bash and git are unavailable: get the current head with mcp__github__get_pull_request and the changes with mcp__github__get_pull_request_diff. Review the pull request at the head commit named in the request, and report in Japanese: target head, findings with severity, and a verdict of approval-equivalent or HOLD. If the current head differs from the requested head, say so and stop. If you cannot read the diff, say so and return HOLD."
